@@ -38,6 +38,61 @@ final class ContactTest extends TestCase
         );
     }
 
+    public function testTextButtonLabelIsNeverChanged(): void
+    {
+        foreach ([Platform::Telegram, Platform::Max] as $platform) {
+            foreach ([str_repeat('я', 65), '', ' Отмена'] as $label) {
+                try {
+                    (new Keyboard([[Button::text($label)]]))->render($platform);
+                    self::fail("Label '{$label}' accepted on {$platform->name}");
+                } catch (\InvalidArgumentException $e) {
+                    self::assertStringContainsString('Text button label', $e->getMessage());
+                }
+            }
+        }
+        self::assertSame(
+            [['text' => str_repeat('я', 64)]],
+            (new Keyboard([[Button::text(str_repeat('я', 64))]]))->render(Platform::Telegram)['keyboard'][0]
+        );
+    }
+
+    public function testTelegramReplyKeyboardNonButtonIsExpectedButton(): void
+    {
+        $this->expectExceptionMessage('Expected Button');
+        (new Keyboard([[Button::contact('Номер'), 'junk']]))->render(Platform::Telegram);
+    }
+
+    public function testTelegramSendsReplyKeyboardInJsonAndMultipart(): void
+    {
+        $keyboard = new Keyboard([[Button::contact('Номер')], [Button::text('Отмена')]]);
+        $path = tempnam(sys_get_temp_dir(), 'di-contact-');
+        file_put_contents($path, 'pdf');
+        try {
+            $ok = fn() => FakeClient::json(['ok' => true, 'result' => ['message_id' => 1]]);
+            $http = new FakeClient([$ok(), $ok(), $ok()]);
+            $api = new TelegramApi(new Config('token'), $http);
+            $api->sendMessage('1', 'Номер?', $keyboard);
+            $api->sendFileId('1', 'photo', 'file-id', '', $keyboard);
+            $api->sendMedia(
+                '1',
+                new \diBot\Outgoing\Media('document', 'application/pdf', 3, localPath: $path),
+                \diBot\Outgoing\Transport::Upload,
+                $keyboard
+            );
+            $expected = $keyboard->render(Platform::Telegram);
+            foreach ([0, 1] as $i) {
+                self::assertSame($expected, json_decode($http->requests[$i]->body, true)['reply_markup']);
+            }
+            self::assertStringEndsWith('/sendDocument', $http->requests[2]->url);
+            self::assertStringContainsString(
+                json_encode($expected, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+                $http->requests[2]->body
+            );
+        } finally {
+            unlink($path);
+        }
+    }
+
     public function testTelegramReplyButtonsCannotBeMixed(): void
     {
         // Пустой payload callback: ошибка – про смешение, а не про длину payload.

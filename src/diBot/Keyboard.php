@@ -116,8 +116,11 @@ readonly final class Keyboard
         foreach ($this->rows as $row) {
             $native = [];
             foreach ($row as $button) {
+                if (!($button instanceof Button)) {
+                    throw new \InvalidArgumentException('Expected Button');
+                }
                 // Тип – до label(): иначе смешанная клавиатура падала бы на проверке callback.
-                if (!($button instanceof Button) || !in_array($button->type, self::REPLY_TYPES, true)) {
+                if (!in_array($button->type, self::REPLY_TYPES, true)) {
                     throw new \InvalidArgumentException(
                         'Telegram: contact and text buttons cannot share a keyboard with other buttons'
                     );
@@ -206,6 +209,13 @@ readonly final class Keyboard
             }
         }
         $text = Text::truncate($button->text, $class::BUTTON_TEXT_MAX_UNITS);
+        // Подпись текстовой кнопки вернётся боту сообщением – это её payload: не меняем молча.
+        if (
+            $button->type === 'text' &&
+            ($text === '' || $text !== $button->text || trim($text) !== $text)
+        ) {
+            throw new \InvalidArgumentException('Text button label is empty, padded or too long');
+        }
         return $text === '' ? '…' : $text;
     }
 }

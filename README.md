@@ -29,13 +29,14 @@ or dropping buttons. Optional `Button::marked()` decoration tolerates cosmetic f
 ## Ask for a phone number
 
 ```php
+$cancel = Button::text('Cancel')->marked('negative');
 $api->sendMessage($chatId, 'Share your number', new Keyboard([
     [Button::contact('Share number')],
-    [Button::text('Cancel')],
+    [$cancel],
 ]));
 
-// Later, on the incoming update:
-if ($update->text === 'Cancel') {
+// Later, on the incoming update (compare with the final label: marked() adds an icon):
+if ($update->text === $cancel->text) {
     // The text button sends its label as an ordinary message.
 } elseif ($update->contact !== null) {
     if ($api->isOwnContact($update)) {
@@ -52,7 +53,9 @@ buttons in its row) and `Button::text()` as an inline `message` button. Telegram
 both only in the keyboard under the input field, so there such a keyboard may hold contact
 and text buttons only (mixing with callback or link buttons raises an exception), and it
 cannot be attached to an edit; `Keyboard::removeReply()` removes it with the next message
-and is an empty keyboard elsewhere. Instagram has neither button.
+and is an empty keyboard elsewhere. Instagram has neither button. Telegram allows the
+contact button in private chats only. A text button's label is its payload: an empty,
+padded or over-limit label raises an exception instead of being truncated.
 
 `isOwnContact()` is true only when the platform confirms the number belongs to the sender:
 Telegram – `contact.user_id` (set by Telegram from the number) equals the sender; MAX – the

@@ -137,11 +137,9 @@ class BotApi extends AbstractBotApi
             'chat_id' => $chatId,
             'message_id' => $messageId,
             $isCaption ? 'caption' : 'text' => $text,
+            'reply_markup' => $markup,
         ];
-        return $this->request(
-            $isCaption ? 'editMessageCaption' : 'editMessageText',
-            $this->withKeyboard($body, $keyboard ?? new Keyboard())
-        );
+        return $this->request($isCaption ? 'editMessageCaption' : 'editMessageText', $body);
     }
 
     public function sendMedia(
