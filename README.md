@@ -38,6 +38,7 @@ $api->sendMessage($chatId, 'Share your number', new Keyboard([
 // Later, on the incoming update (compare with the final label: marked() adds an icon):
 if ($update->text === $cancel->text) {
     // The text button sends its label as an ordinary message.
+    $api->sendMessage($chatId, 'Cancelled', Keyboard::removeReply());
 } elseif ($update->contact !== null) {
     if ($api->isOwnContact($update)) {
         $phone = $update->contact->phone; // as sent, normalize in the app
@@ -53,7 +54,9 @@ buttons in its row) and `Button::text()` as an inline `message` button. Telegram
 both only in the keyboard under the input field, so there such a keyboard may hold contact
 and text buttons only (mixing with callback or link buttons raises an exception), and it
 cannot be attached to an edit; `Keyboard::removeReply()` removes it with the next message
-and is an empty keyboard elsewhere. Instagram has neither button. Telegram allows the
+(`one_time_keyboard` only collapses it). Elsewhere `removeReply()` is just an empty keyboard:
+MAX inline buttons on the earlier message stay pressable until that message is edited
+without a keyboard (`editMessage()`). Instagram has neither button. Telegram allows the
 contact button in private chats only. A text button's label is its payload: an empty,
 padded or over-limit label raises an exception instead of being truncated.
 

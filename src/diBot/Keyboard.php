@@ -152,10 +152,11 @@ readonly final class Keyboard
         $buttons = [];
         foreach ($this->rows as $row) {
             foreach ($row as $button) {
-                $title = self::label($button, $class);
-                if (in_array($button->type, self::REPLY_TYPES, true)) {
+                // Тип – до label(): у текстовой кнопки иначе сработала бы проверка подписи.
+                if ($button instanceof Button && in_array($button->type, self::REPLY_TYPES, true)) {
                     throw new \InvalidArgumentException('Instagram has no contact or text button');
                 }
+                $title = self::label($button, $class);
                 $buttons[] = [$button, $title];
             }
         }
@@ -212,7 +213,10 @@ readonly final class Keyboard
         // Подпись текстовой кнопки вернётся боту сообщением – это её payload: не меняем молча.
         if (
             $button->type === 'text' &&
-            ($text === '' || $text !== $button->text || trim($text) !== $text)
+            ($text === '' ||
+                $text !== $button->text ||
+                // Края – любые пробелы Юникода (NBSP тоже): площадка может их срезать.
+                preg_match('~^[\s\p{Z}]|[\s\p{Z}]$~u', $text) === 1)
         ) {
             throw new \InvalidArgumentException('Text button label is empty, padded or too long');
         }

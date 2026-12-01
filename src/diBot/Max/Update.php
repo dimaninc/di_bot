@@ -86,10 +86,7 @@ final class Update extends AbstractUpdate
             }
             $payload = is_array($attachment['payload'] ?? null) ? $attachment['payload'] : [];
             $vcf = self::string($payload['vcf_info'] ?? '');
-            // TEL с группой (item1.TEL) и параметрами, но не TELEX; vCard 4.0 – значение tel:…
-            $phone = preg_match('~^(?:[\w-]+\.)?TEL(?=[;:])[^:\r\n]*:[ \t]*([^\r\n]*)~mi', $vcf, $m)
-                ? trim(preg_replace('~^tel:~i', '', trim($m[1])))
-                : '';
+            $phone = self::vcfPhone($vcf);
             if ($phone === '') {
                 continue;
             }
@@ -99,11 +96,30 @@ final class Update extends AbstractUpdate
                 self::string($user['user_id'] ?? ''),
                 self::string($user['first_name'] ?? ''),
                 self::string($user['last_name'] ?? ''),
+                // Подпись считается от исходной карточки – её не разворачиваем.
                 $vcf,
                 self::string($payload['hash'] ?? '')
             );
         }
         return null;
+    }
+
+    /** Первое непустое значение TEL карточки; '' – номера нет. */
+    private static function vcfPhone(string $vcf): string
+    {
+        // Свёрнутая строка vCard (перенос и пробел) – продолжение предыдущей.
+        $vcf = preg_replace('~\r?\n[ \t]~', '', $vcf);
+        // TEL с группой (item1.TEL), не TELEX; параметры, в том числе в кавычках с «:».
+        preg_match_all('~^(?:[\w-]+\.)?TEL(?:;(?:"[^"\r\n]*"|[^":;\r\n])*)*:([^\r\n]*)~mi', $vcf, $m);
+        foreach ($m[1] as $value) {
+            // vCard 4.0: tel:+7…;ext=12 – параметры URI не часть номера.
+            $value = preg_replace('~^\s*tel:~i', '', $value);
+            $phone = trim(explode(';', $value, 2)[0]);
+            if ($phone !== '') {
+                return $phone;
+            }
+        }
+        return '';
     }
 
     /**

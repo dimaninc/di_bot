@@ -41,7 +41,7 @@ final class ContactTest extends TestCase
     public function testTextButtonLabelIsNeverChanged(): void
     {
         foreach ([Platform::Telegram, Platform::Max] as $platform) {
-            foreach ([str_repeat('я', 65), '', ' Отмена'] as $label) {
+            foreach ([str_repeat('я', 65), '', ' Отмена', "\u{00A0}Отмена"] as $label) {
                 try {
                     (new Keyboard([[Button::text($label)]]))->render($platform);
                     self::fail("Label '{$label}' accepted on {$platform->name}");
@@ -157,6 +157,47 @@ final class ContactTest extends TestCase
         self::assertSame('+7-999-000-00-00', $phone("TEL;VALUE=uri;TYPE=cell:tel:+7-999-000-00-00\r\n"));
         self::assertSame('+7999', $phone("BEGIN:VCARD\r\nitem1.TEL:+7999\r\nEND:VCARD"));
         self::assertNull($phone("BEGIN:VCARD\r\nTELEX:123\r\nEND:VCARD"));
+        // Пустой TEL – берётся следующий; свёрнутая строка; tel: с параметром; «:» в кавычках.
+        self::assertSame('+7999', $phone("TEL;TYPE=home:\r\nTEL;TYPE=cell:+7999\r\n"));
+        self::assertSame('+7 999 000', $phone("TEL;TYPE=cell:+7 999\r\n  000\r\nFN:X\r\n"));
+        self::assertSame('+7999', $phone("TEL;VALUE=uri:tel:+7999;ext=12\r\n"));
+        self::assertSame('+7999', $phone("TEL;X-LABEL=\"a:b\":+7999\r\n"));
+    }
+
+    public function testNoContactConfirmationWithoutPlatformSupport(): void
+    {
+        $update = TelegramUpdate::fromArray([
+            'update_id' => 1,
+            'message' => [
+                'message_id' => 2,
+                'from' => ['id' => 10],
+                'chat' => ['id' => 10, 'type' => 'private'],
+                'contact' => ['phone_number' => '1', 'user_id' => 10],
+            ],
+        ]);
+        $base = new class (new Config('token'), new FakeClient([])) extends \diBot\AbstractBotApi {
+            public function platform(): Platform { return Platform::Telegram; }
+            public function sendMessage(string $chatId, string $text, ?Keyboard $keyboard = null): array { return []; }
+            public function sendMedia(string $chatId, \diBot\Outgoing\Media $media, \diBot\Outgoing\Transport $transport, ?Keyboard $keyboard = null): array { return []; }
+            public function sendFileId(string $chatId, string $kind, string $fileId, string $caption = '', ?Keyboard $keyboard = null): array { return []; }
+            public function editMessage(string $chatId, string $messageId, string $text, ?Keyboard $keyboard = null, bool $isCaption = false): array { return []; }
+            public function answerCallback(string $callbackId, string $notification = ''): array { return []; }
+            public function getMe(): array { return []; }
+            public function rateLimitDelay(array $response, int $httpStatus = 0): int { return 0; }
+            public function downloadAttachment(string $ref, string $url = ''): \diBot\Attachment\Download { throw new \LogicException(); }
+            public function setCommands(array $commands): array { return []; }
+            public function setWebhook(string $url): array { return []; }
+            public function deleteWebhook(?string $url = null): void {}
+            public function getUpdates(?string $cursor = null, int $timeout = 25): \diBot\PollBatch { throw new \LogicException(); }
+        };
+        self::assertFalse($base->isOwnContact($update));
+        self::assertFalse(Platform::Instagram->api(new Config('token'))->isOwnContact($update));
+    }
+
+    public function testInstagramRejectsTextButtonBeforeLabelCheck(): void
+    {
+        $this->expectExceptionMessage('Instagram has no contact or text button');
+        (new Keyboard([[Button::text(str_repeat('a', 30))]]))->render(Platform::Instagram);
     }
 
     public function testRemovalCarriesNoButtons(): void
