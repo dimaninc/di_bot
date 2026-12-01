@@ -55,6 +55,7 @@ final class Update extends AbstractUpdate
                 foreach ($other as $kind) {
                     $u->addOtherContent($kind);
                 }
+                $u->contact = self::parseContact($body['attachments'] ?? []);
                 if ($u->messageId === '') {
                     return null;
                 }
@@ -74,6 +75,31 @@ final class Update extends AbstractUpdate
             $u->chatId . ':' . $u->userId . ':' . self::string($data['timestamp'] ?? ''));
         $u->updateId = hash('sha256', $type . ':' . $identity);
         return $u->chatId !== '' && $u->userId !== '' ? $u : null;
+    }
+
+    /** Первое вложение contact с номером: телефон есть только в vcf_info (строка TEL). */
+    private static function parseContact(mixed $attachments): ?\diBot\Contact
+    {
+        foreach (is_array($attachments) ? $attachments : [] as $attachment) {
+            if (!is_array($attachment) || ($attachment['type'] ?? null) !== 'contact') {
+                continue;
+            }
+            $payload = is_array($attachment['payload'] ?? null) ? $attachment['payload'] : [];
+            $vcf = self::string($payload['vcf_info'] ?? '');
+            if (!preg_match('~^TEL[^:\r\n]*:[ \t]*([^\r\n]+)~mi', $vcf, $m) || trim($m[1]) === '') {
+                continue;
+            }
+            $user = is_array($payload['max_info'] ?? null) ? $payload['max_info'] : [];
+            return new \diBot\Contact(
+                trim($m[1]),
+                self::string($user['user_id'] ?? ''),
+                self::string($user['first_name'] ?? ''),
+                self::string($user['last_name'] ?? ''),
+                $vcf,
+                self::string($payload['hash'] ?? '')
+            );
+        }
+        return null;
     }
 
     /**

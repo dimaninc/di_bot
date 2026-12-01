@@ -72,8 +72,15 @@ src/diBot/
 
 Платформонезависимый апдейт с полями: `updateId`, `platform`, `userId`, `chatId`,
 `isPrivateChat`, `text`, `command`, `commandPayload`, `callbackId`, `payload`,
-`userProfile` (username, имя, фамилия, язык), `attachments`, `otherContent`, `membership`,
-`raw`.
+`userProfile` (username, имя, фамилия, язык), `attachments`, `otherContent`, `contact`,
+`membership`, `raw`.
+
+`contact` – присланный контакт (`Contact`: телефон как есть, аккаунт владельца карточки,
+имя; у MAX ещё `vcf_info` и `hash`), вид `contact` в `otherContent` при этом остаётся.
+Карточка бывает чужой, поэтому «это номер отправителя» решает `isOwnContact()` адаптера:
+Telegram – `contact.user_id` совпадает с отправителем; MAX – `hash` равен
+HMAC-SHA256 от `vcf_info` с токеном бота в качестве ключа (контакт, отправленный скрепкой
+или из телефонной книги, приходит без `hash`); Instagram – всегда нет.
 
 `raw` – исходный апдейт разобранным JSON (`json_decode(..., true)`, не побайтно), только у
 апдейтов, отданных приложению: отброшенные `fromArray()` при опросе не сохранить. В нём
@@ -101,11 +108,20 @@ Telegram отдаёт как аргумент команды, и адаптер�
 ```php
 Button::callback(string $text, string $payload): self
 Button::link(string $text, string $url): self
+Button::contact(string $text): self
 ```
 
 Клавиатура – двумерный массив (ряды на кнопки). Адаптер превращает её в
 `reply_markup.inline_keyboard` у Telegram, во вложение `inline_keyboard` у MAX и в quick
 replies либо шаблон у Instagram.
+
+Кнопка номера (`Button::contact`) у MAX – inline `request_contact` (в её ряду не больше
+трёх кнопок). Telegram запрашивает номер только кнопкой под полем ввода: клавиатура с ней
+уходит как `reply_markup.keyboard` (`one_time_keyboard`, `resize_keyboard`) и состоит из
+одних таких кнопок – callback и ссылка там невозможны, смешанная клавиатура – исключение.
+Такая клавиатура и `Keyboard::removeReply()` (убрать её следующим сообщением;
+`remove_keyboard`) не прикладываются к правке сообщения. На MAX и Instagram
+`removeReply()` – пустая клавиатура; кнопки номера у Instagram нет.
 
 Правила оформления кнопок:
 

@@ -3,9 +3,39 @@ namespace diBot;
 
 readonly final class Keyboard
 {
-    /** @param list<list<Button>> $rows */
-    public function __construct(public array $rows = [])
+    /**
+     * @param list<list<Button>> $rows
+     * @param bool $removeReply Telegram: убрать клавиатуру под полем ввода (после
+     *   Button::contact); на остальных площадках – пустая клавиатура.
+     */
+    public function __construct(public array $rows = [], public bool $removeReply = false)
     {
+        if ($removeReply && $rows !== []) {
+            throw new \InvalidArgumentException('A keyboard removal carries no buttons');
+        }
+    }
+
+    public static function removeReply(): self
+    {
+        return new self([], true);
+    }
+
+    /** Telegram отправит её под полем ввода: к правке сообщения такую не приложить. */
+    public function isTelegramReply(): bool
+    {
+        return $this->removeReply || $this->hasContact();
+    }
+
+    private function hasContact(): bool
+    {
+        foreach ($this->rows as $row) {
+            foreach ($row as $button) {
+                if ($button instanceof Button && $button->type === 'contact') {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -18,6 +48,12 @@ readonly final class Keyboard
         if ($platform === Platform::Instagram) {
             return $this->instagram();
         }
+        if ($platform === Platform::Telegram && $this->removeReply) {
+            return ['remove_keyboard' => true];
+        }
+        if ($platform === Platform::Telegram && $this->hasContact()) {
+            return $this->telegramReply();
+        }
         $class = match ($platform) {
             Platform::Telegram => Telegram\BotApi::class,
             Platform::Max => Max\BotApi::class,
@@ -28,7 +64,10 @@ readonly final class Keyboard
             $rowLimit = $class::BUTTONS_PER_ROW;
             if ($platform === Platform::Max) {
                 foreach ($row as $button) {
-                    if ($button instanceof Button && $button->type === 'link') {
+                    if (
+                        $button instanceof Button &&
+                        in_array($button->type, ['link', 'contact'], true)
+                    ) {
                         $rowLimit = 3;
                     }
                 }
@@ -36,17 +75,18 @@ readonly final class Keyboard
             $native = [];
             foreach ($row as $button) {
                 $text = self::label($button, $class);
-                $native[] =
-                    $platform === Platform::Telegram
-                        ? [
-                            'text' => $text,
-                            $button->type === 'link' ? 'url' : 'callback_data' => $button->value,
-                        ]
-                        : [
-                            'type' => $button->type,
-                            'text' => $text,
-                            $button->type === 'link' ? 'url' : 'payload' => $button->value,
-                        ];
+                $native[] = match (true) {
+                    $platform === Platform::Telegram => [
+                        'text' => $text,
+                        $button->type === 'link' ? 'url' : 'callback_data' => $button->value,
+                    ],
+                    $button->type === 'contact' => ['type' => 'request_contact', 'text' => $text],
+                    default => [
+                        'type' => $button->type,
+                        'text' => $text,
+                        $button->type === 'link' ? 'url' : 'payload' => $button->value,
+                    ],
+                };
                 if (++$total > $class::BUTTONS_MAX) {
                     throw new \InvalidArgumentException(
                         'Too many buttons; paginate at the application layer'
@@ -65,13 +105,53 @@ readonly final class Keyboard
             : ['type' => 'inline_keyboard', 'payload' => ['buttons' => $rows]];
     }
 
+    /**
+     * Клавиатура под полем ввода: кнопка номера в inline нельзя, а callback и ссылка не живут в
+     * reply-клавиатуре – смешанную молча не урезаем. Прячется после нажатия; убрать совсем –
+     * Keyboard::removeReply() следующим сообщением.
+     */
+    private function telegramReply(): array
+    {
+        $class = Telegram\BotApi::class;
+        $rows = [];
+        $total = 0;
+        foreach ($this->rows as $row) {
+            $native = [];
+            foreach ($row as $button) {
+                $text = self::label($button, $class);
+                if ($button->type !== 'contact') {
+                    throw new \InvalidArgumentException(
+                        'Telegram: a contact button cannot share a keyboard with other buttons'
+                    );
+                }
+                $native[] = ['text' => $text, 'request_contact' => true];
+                if (++$total > $class::BUTTONS_MAX) {
+                    throw new \InvalidArgumentException(
+                        'Too many buttons; paginate at the application layer'
+                    );
+                }
+            }
+            foreach (array_chunk($native, $class::BUTTONS_PER_ROW) as $chunk) {
+                $rows[] = $chunk;
+            }
+        }
+        if (count($rows) > $class::ROWS_MAX) {
+            throw new \InvalidArgumentException('Too many keyboard rows');
+        }
+        return ['keyboard' => $rows, 'resize_keyboard' => true, 'one_time_keyboard' => true];
+    }
+
     private function instagram(): array
     {
         $class = Instagram\BotApi::class;
         $buttons = [];
         foreach ($this->rows as $row) {
             foreach ($row as $button) {
-                $buttons[] = [$button, self::label($button, $class)];
+                $title = self::label($button, $class);
+                if ($button->type === 'contact') {
+                    throw new \InvalidArgumentException('Instagram has no contact button');
+                }
+                $buttons[] = [$button, $title];
             }
         }
         if ($buttons === []) {

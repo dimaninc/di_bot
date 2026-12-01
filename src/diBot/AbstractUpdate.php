@@ -35,6 +35,11 @@ abstract class AbstractUpdate
      */
     public array $otherContent = [];
     /**
+     * Присланный контакт (вид contact в otherContent остаётся); свой ли номер – решает
+     * isOwnContact() адаптера.
+     */
+    public ?Contact $contact = null;
+    /**
      * Собеседник остановил (заблокировал) или вернул бота – только в личном чате:
      * MEMBERSHIP_STOPPED/STARTED; '' – обычный апдейт. Групповые события (бота добавили или
      * удалили) не отдаются: у MAX их в подписке нет.

@@ -109,6 +109,15 @@ class BotApi extends AbstractBotApi
         );
     }
 
+    /** Telegram сам сверяет карточку из кнопки: user_id в ней – отправитель. */
+    public function isOwnContact(\diBot\AbstractUpdate $update): bool
+    {
+        return $update->platform === Platform::Telegram &&
+            $update->contact !== null &&
+            $update->contact->userId !== '' &&
+            $update->contact->userId === $update->userId;
+    }
+
     public function editMessage(
         string $chatId,
         string $messageId,
@@ -117,6 +126,9 @@ class BotApi extends AbstractBotApi
         bool $isCaption = false
     ): array {
         $this->assertText($text, $isCaption);
+        if ($keyboard?->isTelegramReply()) {
+            throw new \InvalidArgumentException('Telegram edits carry inline keyboards only');
+        }
         $body = [
             'chat_id' => $chatId,
             'message_id' => $messageId,

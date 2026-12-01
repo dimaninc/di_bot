@@ -17,6 +17,16 @@ readonly final class Button
         return new self($text, 'link', $url);
     }
 
+    /**
+     * Запрос номера собеседника. MAX – inline-кнопка request_contact; Telegram умеет его только
+     * в клавиатуре под полем ввода, поэтому там клавиатура с ней – из одних таких кнопок.
+     * Instagram не поддерживает.
+     */
+    public static function contact(string $text): self
+    {
+        return new self($text, 'contact', '');
+    }
+
     public function marked(string $role): self
     {
         try {

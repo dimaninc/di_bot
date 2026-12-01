@@ -68,6 +68,7 @@ final class Update extends AbstractUpdate
             foreach (self::parseOtherContent($msg) as $kind) {
                 $u->addOtherContent($kind);
             }
+            $u->contact = self::parseContact($msg['contact'] ?? null);
         }
         return $u->updateId !== '' && $u->chatId !== '' && $u->userId !== '' ? $u : null;
     }
@@ -122,6 +123,19 @@ final class Update extends AbstractUpdate
             }
         }
         return $result;
+    }
+
+    private static function parseContact(mixed $contact): ?\diBot\Contact
+    {
+        if (!is_array($contact) || self::string($contact['phone_number'] ?? '') === '') {
+            return null;
+        }
+        return new \diBot\Contact(
+            self::string($contact['phone_number']),
+            self::string($contact['user_id'] ?? ''),
+            self::string($contact['first_name'] ?? ''),
+            self::string($contact['last_name'] ?? '')
+        );
     }
 
     /** Бот в чате: member, administrator, creator; restricted – по is_member. */
