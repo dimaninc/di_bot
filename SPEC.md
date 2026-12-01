@@ -47,6 +47,7 @@ src/diBot/
   AbstractController.php    каркас вебхука и long polling
   Button.php                описание кнопки
   Keyboard.php              сборка клавиатуры с учётом лимитов платформы
+  Contact.php               DTO присланного контакта
   BodyShape.php             логирование формы тела запроса без значений
   Telegram/BotApi.php
   Telegram/Update.php
@@ -72,8 +73,19 @@ src/diBot/
 
 Платформонезависимый апдейт с полями: `updateId`, `platform`, `userId`, `chatId`,
 `isPrivateChat`, `text`, `command`, `commandPayload`, `callbackId`, `payload`,
-`userProfile` (username, имя, фамилия, язык), `attachments`, `otherContent`, `membership`,
-`raw`.
+`userProfile` (username, имя, фамилия, язык), `attachments`, `otherContent`, `contact`,
+`membership`, `raw`.
+
+`contact` – присланный контакт (`Contact`: телефон как есть, аккаунт владельца карточки,
+имя; у MAX ещё `vcf_info` и `hash`), вид `contact` в `otherContent` при этом остаётся.
+Карточка бывает чужой, поэтому «это номер отправителя» решает `isOwnContact()` адаптера:
+Telegram – `contact.user_id` совпадает с отправителем; MAX – `hash` равен
+HMAC-SHA256 от `vcf_info` с токеном бота в качестве ключа (контакт, отправленный скрепкой
+или из телефонной книги, приходит без `hash`), а `max_info.user_id`, если есть, совпадает с
+отправителем (в схеме MAX `max_info` необязательно); Instagram – всегда нет. Телефон MAX
+берётся из первой непустой строки `TEL` карточки: свёрнутые строки разворачиваются, группа
+(`item1.TEL`) и параметры в кавычках допустимы, `TELEX` – нет; у `tel:` (vCard 4.0)
+отрезаются схема и параметры URI (`;ext=`).
 
 `raw` – исходный апдейт разобранным JSON (`json_decode(..., true)`, не побайтно), только у
 апдейтов, отданных приложению: отброшенные `fromArray()` при опросе не сохранить. В нём
@@ -101,11 +113,27 @@ Telegram отдаёт как аргумент команды, и адаптер�
 ```php
 Button::callback(string $text, string $payload): self
 Button::link(string $text, string $url): self
+Button::contact(string $text): self
+Button::text(string $text): self
 ```
 
 Клавиатура – двумерный массив (ряды на кнопки). Адаптер превращает её в
 `reply_markup.inline_keyboard` у Telegram, во вложение `inline_keyboard` у MAX и в quick
 replies либо шаблон у Instagram.
+
+Кнопка номера (`Button::contact`) у MAX – inline `request_contact` (в её ряду не больше
+трёх кнопок). Текстовая кнопка (`Button::text`) отправляет боту свою подпись обычным
+сообщением, приложение узнаёт её по тексту (с подписью итоговой кнопки: `marked()`
+добавляет значок); у MAX – inline `message`. Подпись – её payload: пустая, с пробелами
+Юникода по краям или сверх лимита – исключение, а не обрезка. Кнопка номера в Telegram –
+только в личном чате. Telegram умеет обе только под полем ввода: клавиатура с ними уходит
+как `reply_markup.keyboard` (`one_time_keyboard`, `resize_keyboard`) и состоит только из
+них – callback и ссылка там невозможны, смешанная клавиатура – исключение. Такая
+клавиатура и `Keyboard::removeReply()` (убрать её следующим сообщением; `remove_keyboard`,
+`one_time_keyboard` её только сворачивает) не прикладываются к правке сообщения. На MAX и
+Instagram `removeReply()` – пустая клавиатура: inline-кнопки MAX на прежнем сообщении
+остаются, пока его не править без клавиатуры (`editMessage()`). Кнопок номера и текста у
+Instagram нет.
 
 Правила оформления кнопок:
 

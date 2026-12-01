@@ -55,6 +55,7 @@ final class Update extends AbstractUpdate
                 foreach ($other as $kind) {
                     $u->addOtherContent($kind);
                 }
+                $u->contact = self::parseContact($body['attachments'] ?? []);
                 if ($u->messageId === '') {
                     return null;
                 }
@@ -74,6 +75,51 @@ final class Update extends AbstractUpdate
             $u->chatId . ':' . $u->userId . ':' . self::string($data['timestamp'] ?? ''));
         $u->updateId = hash('sha256', $type . ':' . $identity);
         return $u->chatId !== '' && $u->userId !== '' ? $u : null;
+    }
+
+    /** Первое вложение contact с номером: телефон есть только в vcf_info (строка TEL). */
+    private static function parseContact(mixed $attachments): ?\diBot\Contact
+    {
+        foreach (is_array($attachments) ? $attachments : [] as $attachment) {
+            if (!is_array($attachment) || ($attachment['type'] ?? null) !== 'contact') {
+                continue;
+            }
+            $payload = is_array($attachment['payload'] ?? null) ? $attachment['payload'] : [];
+            $vcf = self::string($payload['vcf_info'] ?? '');
+            $phone = self::vcfPhone($vcf);
+            if ($phone === '') {
+                continue;
+            }
+            $user = is_array($payload['max_info'] ?? null) ? $payload['max_info'] : [];
+            return new \diBot\Contact(
+                $phone,
+                self::string($user['user_id'] ?? ''),
+                self::string($user['first_name'] ?? ''),
+                self::string($user['last_name'] ?? ''),
+                // Подпись считается от исходной карточки – её не разворачиваем.
+                $vcf,
+                self::string($payload['hash'] ?? '')
+            );
+        }
+        return null;
+    }
+
+    /** Первое непустое значение TEL карточки; '' – номера нет. */
+    private static function vcfPhone(string $vcf): string
+    {
+        // Свёрнутая строка vCard (перенос и пробел) – продолжение предыдущей.
+        $vcf = preg_replace('~\r?\n[ \t]~', '', $vcf);
+        // TEL с группой (item1.TEL), не TELEX; параметры, в том числе в кавычках с «:».
+        preg_match_all('~^(?:[\w-]+\.)?TEL(?:;(?:"[^"\r\n]*"|[^":;\r\n])*)*:([^\r\n]*)~mi', $vcf, $m);
+        foreach ($m[1] as $value) {
+            // vCard 4.0: tel:+7…;ext=12 – параметры URI не часть номера.
+            $value = preg_replace('~^\s*tel:~i', '', $value);
+            $phone = trim(explode(';', $value, 2)[0]);
+            if ($phone !== '') {
+                return $phone;
+            }
+        }
+        return '';
     }
 
     /**

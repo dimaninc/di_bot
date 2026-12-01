@@ -109,6 +109,18 @@ class BotApi extends AbstractBotApi
         );
     }
 
+    /**
+     * user_id в карточке ставит сервер Telegram по номеру, клиент его не задаёт: совпадение с
+     * отправителем – номер его (кнопкой или своей карточкой скрепкой).
+     */
+    public function isOwnContact(\diBot\AbstractUpdate $update): bool
+    {
+        return $update->platform === Platform::Telegram &&
+            $update->contact !== null &&
+            $update->contact->userId !== '' &&
+            $update->contact->userId === $update->userId;
+    }
+
     public function editMessage(
         string $chatId,
         string $messageId,
@@ -117,15 +129,17 @@ class BotApi extends AbstractBotApi
         bool $isCaption = false
     ): array {
         $this->assertText($text, $isCaption);
+        $markup = ($keyboard ?? new Keyboard())->render($this->platform());
+        if (!array_key_exists('inline_keyboard', $markup)) {
+            throw new \InvalidArgumentException('Telegram edits carry inline keyboards only');
+        }
         $body = [
             'chat_id' => $chatId,
             'message_id' => $messageId,
             $isCaption ? 'caption' : 'text' => $text,
+            'reply_markup' => $markup,
         ];
-        return $this->request(
-            $isCaption ? 'editMessageCaption' : 'editMessageText',
-            $this->withKeyboard($body, $keyboard ?? new Keyboard())
-        );
+        return $this->request($isCaption ? 'editMessageCaption' : 'editMessageText', $body);
     }
 
     public function sendMedia(

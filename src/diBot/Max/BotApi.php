@@ -58,6 +58,28 @@ class BotApi extends AbstractBotApi
         return (new \diBot\Attachment\Downloader($this->http, $this->config))->download($url);
     }
 
+    /**
+     * Номер из request_contact MAX подписывает: hash = HMAC-SHA256(vcf_info, ключ – токен).
+     * Карточка, отправленная скрепкой или из телефонной книги, приходит без hash.
+     */
+    public function isOwnContact(\diBot\AbstractUpdate $update): bool
+    {
+        $contact = $update->contact;
+        if ($update->platform !== Platform::Max || $contact === null) {
+            return false;
+        }
+        if ($contact->vcf === '' || $contact->hash === '' || $this->config->token === '') {
+            return false;
+        }
+        if ($contact->userId !== '' && $contact->userId !== $update->userId) {
+            return false;
+        }
+        return hash_equals(
+            hash_hmac('sha256', $contact->vcf, $this->config->token),
+            strtolower($contact->hash)
+        );
+    }
+
     public function sendMessage(string $chatId, string $text, ?Keyboard $keyboard = null): array
     {
         $this->assertText($text);

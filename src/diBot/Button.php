@@ -17,6 +17,28 @@ readonly final class Button
         return new self($text, 'link', $url);
     }
 
+    /**
+     * Запрос номера собеседника. MAX – inline-кнопка request_contact; Telegram умеет его только
+     * в клавиатуре под полем ввода, поэтому там клавиатура с ней – только из кнопок номера и
+     * текста. Instagram не поддерживает.
+     */
+    public static function contact(string $text): self
+    {
+        return new self($text, 'contact', '');
+    }
+
+    /**
+     * Нажатие отправляет боту подпись кнопки обычным сообщением – приложение узнаёт её по тексту.
+     * Сравнивать с $button->text итоговой кнопки: marked() добавляет значок. Подпись не пустая,
+     * без пробелов по краям и в лимите площадки – иначе исключение при сборке, а не обрезка.
+     * MAX – inline-кнопка message; Telegram – кнопка под полем ввода (те же правила, что у
+     * contact). Instagram не поддерживает.
+     */
+    public static function text(string $text): self
+    {
+        return new self($text, 'text', '');
+    }
+
     public function marked(string $role): self
     {
         try {

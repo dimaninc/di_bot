@@ -26,6 +26,47 @@ starting with a letter, descriptions of 1–128 UTF-16 units); an empty list rem
 Invalid payloads and limits raise exceptions rather than silently changing callback data
 or dropping buttons. Optional `Button::marked()` decoration tolerates cosmetic failures.
 
+## Ask for a phone number
+
+```php
+$cancel = Button::text('Cancel')->marked('negative');
+$api->sendMessage($chatId, 'Share your number', new Keyboard([
+    [Button::contact('Share number')],
+    [$cancel],
+]));
+
+// Later, on the incoming update (compare with the final label: marked() adds an icon):
+if ($update->text === $cancel->text) {
+    // The text button sends its label as an ordinary message.
+    $api->sendMessage($chatId, 'Cancelled', Keyboard::removeReply());
+} elseif ($update->contact !== null) {
+    if ($api->isOwnContact($update)) {
+        $phone = $update->contact->phone; // as sent, normalize in the app
+        $api->sendMessage($chatId, 'Thanks', Keyboard::removeReply());
+    } else {
+        // A forwarded or address-book card: ask for the user's own number.
+    }
+}
+```
+
+MAX renders `Button::contact()` as an inline `request_contact` button (at most three
+buttons in its row) and `Button::text()` as an inline `message` button. Telegram supports
+both only in the keyboard under the input field, so there such a keyboard may hold contact
+and text buttons only (mixing with callback or link buttons raises an exception), and it
+cannot be attached to an edit; `Keyboard::removeReply()` removes it with the next message
+(`one_time_keyboard` only collapses it). Elsewhere `removeReply()` is just an empty keyboard:
+MAX inline buttons on the earlier message stay pressable until that message is edited
+without a keyboard (`editMessage()`). Instagram has neither button. Telegram allows the
+contact button in private chats only. A text button's label is its payload: an empty,
+padded or over-limit label raises an exception instead of being truncated.
+
+`isOwnContact()` is true only when the platform confirms the number belongs to the sender:
+Telegram – `contact.user_id` (set by Telegram from the number) equals the sender; MAX – the
+attachment `hash` matches HMAC-SHA256 of `vcf_info` keyed with the bot token (a card shared
+via the paperclip or the address book has no `hash`) and `max_info.user_id`, when present,
+equals the sender. `contact->phone` keeps the platform's format: Telegram may omit `+`,
+MAX sends the vCard `TEL` value. Phone numbers are personal data: do not log them.
+
 `Platform::Max` uses raw `Authorization` and the bundled CA only for
 `platform-api2.max.ru`. Uploads to public HTTPS storage carry no API credentials or custom
 CA. The cURL client rejects private/special IPs, pins DNS, disables proxies for uploads

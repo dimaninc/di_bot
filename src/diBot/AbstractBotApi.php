@@ -123,6 +123,15 @@ abstract class AbstractBotApi
         return $result;
     }
 
+    /**
+     * Контакт в апдейте – номер самого отправителя, а не пересланная карточка. Без
+     * подтверждения площадки – false: чужой номер приписался бы не тому человеку.
+     */
+    public function isOwnContact(AbstractUpdate $update): bool
+    {
+        return false;
+    }
+
     /** Проверка sendMessage() без сети: InvalidArgumentException, если сообщение негодно. */
     public function assertMessage(string $text, ?Keyboard $keyboard = null): void
     {

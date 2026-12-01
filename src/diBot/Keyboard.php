@@ -3,9 +3,36 @@ namespace diBot;
 
 readonly final class Keyboard
 {
-    /** @param list<list<Button>> $rows */
-    public function __construct(public array $rows = [])
+    /**
+     * @param list<list<Button>> $rows
+     * @param bool $removeReply Telegram: убрать клавиатуру под полем ввода (после
+     *   Button::contact или Button::text); на остальных площадках – пустая клавиатура.
+     */
+    public function __construct(public array $rows = [], public bool $removeReply = false)
     {
+        if ($removeReply && $rows !== []) {
+            throw new \InvalidArgumentException('A keyboard removal carries no buttons');
+        }
+    }
+
+    public static function removeReply(): self
+    {
+        return new self([], true);
+    }
+
+    /** Кнопки, которые Telegram умеет только под полем ввода. */
+    private const REPLY_TYPES = ['contact', 'text'];
+
+    private function hasReplyButton(): bool
+    {
+        foreach ($this->rows as $row) {
+            foreach ($row as $button) {
+                if ($button instanceof Button && in_array($button->type, self::REPLY_TYPES, true)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -18,6 +45,12 @@ readonly final class Keyboard
         if ($platform === Platform::Instagram) {
             return $this->instagram();
         }
+        if ($platform === Platform::Telegram && $this->removeReply) {
+            return ['remove_keyboard' => true];
+        }
+        if ($platform === Platform::Telegram && $this->hasReplyButton()) {
+            return $this->telegramReply();
+        }
         $class = match ($platform) {
             Platform::Telegram => Telegram\BotApi::class,
             Platform::Max => Max\BotApi::class,
@@ -28,7 +61,10 @@ readonly final class Keyboard
             $rowLimit = $class::BUTTONS_PER_ROW;
             if ($platform === Platform::Max) {
                 foreach ($row as $button) {
-                    if ($button instanceof Button && $button->type === 'link') {
+                    if (
+                        $button instanceof Button &&
+                        in_array($button->type, ['link', 'contact'], true)
+                    ) {
                         $rowLimit = 3;
                     }
                 }
@@ -36,17 +72,19 @@ readonly final class Keyboard
             $native = [];
             foreach ($row as $button) {
                 $text = self::label($button, $class);
-                $native[] =
-                    $platform === Platform::Telegram
-                        ? [
-                            'text' => $text,
-                            $button->type === 'link' ? 'url' : 'callback_data' => $button->value,
-                        ]
-                        : [
-                            'type' => $button->type,
-                            'text' => $text,
-                            $button->type === 'link' ? 'url' : 'payload' => $button->value,
-                        ];
+                $native[] = match (true) {
+                    $platform === Platform::Telegram => [
+                        'text' => $text,
+                        $button->type === 'link' ? 'url' : 'callback_data' => $button->value,
+                    ],
+                    $button->type === 'contact' => ['type' => 'request_contact', 'text' => $text],
+                    $button->type === 'text' => ['type' => 'message', 'text' => $text],
+                    default => [
+                        'type' => $button->type,
+                        'text' => $text,
+                        $button->type === 'link' ? 'url' : 'payload' => $button->value,
+                    ],
+                };
                 if (++$total > $class::BUTTONS_MAX) {
                     throw new \InvalidArgumentException(
                         'Too many buttons; paginate at the application layer'
@@ -65,13 +103,61 @@ readonly final class Keyboard
             : ['type' => 'inline_keyboard', 'payload' => ['buttons' => $rows]];
     }
 
+    /**
+     * Клавиатура под полем ввода: кнопки номера и текста в inline нельзя, а callback и ссылка
+     * не живут в reply-клавиатуре – смешанную молча не урезаем. Прячется после нажатия; убрать
+     * совсем – Keyboard::removeReply() следующим сообщением.
+     */
+    private function telegramReply(): array
+    {
+        $class = Telegram\BotApi::class;
+        $rows = [];
+        $total = 0;
+        foreach ($this->rows as $row) {
+            $native = [];
+            foreach ($row as $button) {
+                if (!($button instanceof Button)) {
+                    throw new \InvalidArgumentException('Expected Button');
+                }
+                // Тип – до label(): иначе смешанная клавиатура падала бы на проверке callback.
+                if (!in_array($button->type, self::REPLY_TYPES, true)) {
+                    throw new \InvalidArgumentException(
+                        'Telegram: contact and text buttons cannot share a keyboard with other buttons'
+                    );
+                }
+                $text = self::label($button, $class);
+                $native[] =
+                    $button->type === 'contact'
+                        ? ['text' => $text, 'request_contact' => true]
+                        : ['text' => $text];
+                if (++$total > $class::BUTTONS_MAX) {
+                    throw new \InvalidArgumentException(
+                        'Too many buttons; paginate at the application layer'
+                    );
+                }
+            }
+            foreach (array_chunk($native, $class::BUTTONS_PER_ROW) as $chunk) {
+                $rows[] = $chunk;
+            }
+        }
+        if (count($rows) > $class::ROWS_MAX) {
+            throw new \InvalidArgumentException('Too many keyboard rows');
+        }
+        return ['keyboard' => $rows, 'resize_keyboard' => true, 'one_time_keyboard' => true];
+    }
+
     private function instagram(): array
     {
         $class = Instagram\BotApi::class;
         $buttons = [];
         foreach ($this->rows as $row) {
             foreach ($row as $button) {
-                $buttons[] = [$button, self::label($button, $class)];
+                // Тип – до label(): у текстовой кнопки иначе сработала бы проверка подписи.
+                if ($button instanceof Button && in_array($button->type, self::REPLY_TYPES, true)) {
+                    throw new \InvalidArgumentException('Instagram has no contact or text button');
+                }
+                $title = self::label($button, $class);
+                $buttons[] = [$button, $title];
             }
         }
         if ($buttons === []) {
@@ -124,6 +210,16 @@ readonly final class Keyboard
             }
         }
         $text = Text::truncate($button->text, $class::BUTTON_TEXT_MAX_UNITS);
+        // Подпись текстовой кнопки вернётся боту сообщением – это её payload: не меняем молча.
+        if (
+            $button->type === 'text' &&
+            ($text === '' ||
+                $text !== $button->text ||
+                // Края – любые пробелы Юникода (NBSP тоже): площадка может их срезать.
+                preg_match('~^[\s\p{Z}]|[\s\p{Z}]$~u', $text) === 1)
+        ) {
+            throw new \InvalidArgumentException('Text button label is empty, padded or too long');
+        }
         return $text === '' ? '…' : $text;
     }
 }
