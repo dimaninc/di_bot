@@ -6,7 +6,7 @@ readonly final class Keyboard
     /**
      * @param list<list<Button>> $rows
      * @param bool $removeReply Telegram: убрать клавиатуру под полем ввода (после
-     *   Button::contact); на остальных площадках – пустая клавиатура.
+     *   Button::contact или Button::text); на остальных площадках – пустая клавиатура.
      */
     public function __construct(public array $rows = [], public bool $removeReply = false)
     {
@@ -20,17 +20,14 @@ readonly final class Keyboard
         return new self([], true);
     }
 
-    /** Telegram отправит её под полем ввода: к правке сообщения такую не приложить. */
-    public function isTelegramReply(): bool
-    {
-        return $this->removeReply || $this->hasContact();
-    }
+    /** Кнопки, которые Telegram умеет только под полем ввода. */
+    private const REPLY_TYPES = ['contact', 'text'];
 
-    private function hasContact(): bool
+    private function hasReplyButton(): bool
     {
         foreach ($this->rows as $row) {
             foreach ($row as $button) {
-                if ($button instanceof Button && $button->type === 'contact') {
+                if ($button instanceof Button && in_array($button->type, self::REPLY_TYPES, true)) {
                     return true;
                 }
             }
@@ -51,7 +48,7 @@ readonly final class Keyboard
         if ($platform === Platform::Telegram && $this->removeReply) {
             return ['remove_keyboard' => true];
         }
-        if ($platform === Platform::Telegram && $this->hasContact()) {
+        if ($platform === Platform::Telegram && $this->hasReplyButton()) {
             return $this->telegramReply();
         }
         $class = match ($platform) {
@@ -81,6 +78,7 @@ readonly final class Keyboard
                         $button->type === 'link' ? 'url' : 'callback_data' => $button->value,
                     ],
                     $button->type === 'contact' => ['type' => 'request_contact', 'text' => $text],
+                    $button->type === 'text' => ['type' => 'message', 'text' => $text],
                     default => [
                         'type' => $button->type,
                         'text' => $text,
@@ -106,9 +104,9 @@ readonly final class Keyboard
     }
 
     /**
-     * Клавиатура под полем ввода: кнопка номера в inline нельзя, а callback и ссылка не живут в
-     * reply-клавиатуре – смешанную молча не урезаем. Прячется после нажатия; убрать совсем –
-     * Keyboard::removeReply() следующим сообщением.
+     * Клавиатура под полем ввода: кнопки номера и текста в inline нельзя, а callback и ссылка
+     * не живут в reply-клавиатуре – смешанную молча не урезаем. Прячется после нажатия; убрать
+     * совсем – Keyboard::removeReply() следующим сообщением.
      */
     private function telegramReply(): array
     {
@@ -118,13 +116,17 @@ readonly final class Keyboard
         foreach ($this->rows as $row) {
             $native = [];
             foreach ($row as $button) {
-                $text = self::label($button, $class);
-                if ($button->type !== 'contact') {
+                // Тип – до label(): иначе смешанная клавиатура падала бы на проверке callback.
+                if (!($button instanceof Button) || !in_array($button->type, self::REPLY_TYPES, true)) {
                     throw new \InvalidArgumentException(
-                        'Telegram: a contact button cannot share a keyboard with other buttons'
+                        'Telegram: contact and text buttons cannot share a keyboard with other buttons'
                     );
                 }
-                $native[] = ['text' => $text, 'request_contact' => true];
+                $text = self::label($button, $class);
+                $native[] =
+                    $button->type === 'contact'
+                        ? ['text' => $text, 'request_contact' => true]
+                        : ['text' => $text];
                 if (++$total > $class::BUTTONS_MAX) {
                     throw new \InvalidArgumentException(
                         'Too many buttons; paginate at the application layer'
@@ -148,8 +150,8 @@ readonly final class Keyboard
         foreach ($this->rows as $row) {
             foreach ($row as $button) {
                 $title = self::label($button, $class);
-                if ($button->type === 'contact') {
-                    throw new \InvalidArgumentException('Instagram has no contact button');
+                if (in_array($button->type, self::REPLY_TYPES, true)) {
+                    throw new \InvalidArgumentException('Instagram has no contact or text button');
                 }
                 $buttons[] = [$button, $title];
             }

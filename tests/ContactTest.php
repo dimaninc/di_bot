@@ -25,10 +25,24 @@ final class ContactTest extends TestCase
         self::assertSame(['remove_keyboard' => true], Keyboard::removeReply()->render(Platform::Telegram));
     }
 
-    public function testTelegramContactButtonCannotBeMixed(): void
+    public function testTextButtonGoesWithContactButton(): void
     {
-        $this->expectException(\InvalidArgumentException::class);
-        (new Keyboard([[Button::contact('Номер')], [Button::callback('Отмена', 'x')]]))->render(
+        $keyboard = new Keyboard([[Button::contact('Номер')], [Button::text('Отмена')]]);
+        self::assertSame(
+            [[['text' => 'Номер', 'request_contact' => true]], [['text' => 'Отмена']]],
+            $keyboard->render(Platform::Telegram)['keyboard']
+        );
+        self::assertSame(
+            [[['type' => 'request_contact', 'text' => 'Номер']], [['type' => 'message', 'text' => 'Отмена']]],
+            $keyboard->render(Platform::Max)['payload']['buttons']
+        );
+    }
+
+    public function testTelegramReplyButtonsCannotBeMixed(): void
+    {
+        // Пустой payload callback: ошибка – про смешение, а не про длину payload.
+        $this->expectExceptionMessage('cannot share a keyboard');
+        (new Keyboard([[Button::contact('Номер')], [Button::callback('Отмена', '')]]))->render(
             Platform::Telegram
         );
     }
@@ -37,7 +51,12 @@ final class ContactTest extends TestCase
     {
         $http = new FakeClient([]);
         $api = new TelegramApi(new Config('token'), $http);
-        foreach ([new Keyboard([[Button::contact('Номер')]]), Keyboard::removeReply()] as $keyboard) {
+        $keyboards = [
+            new Keyboard([[Button::contact('Номер')]]),
+            new Keyboard([[Button::text('Отмена')]]),
+            Keyboard::removeReply(),
+        ];
+        foreach ($keyboards as $keyboard) {
             try {
                 $api->editMessage('1', '2', 'text', $keyboard);
                 self::fail('Reply keyboard accepted in an edit');
@@ -57,10 +76,32 @@ final class ContactTest extends TestCase
         self::assertSame([], Keyboard::removeReply()->render(Platform::Max)['payload']['buttons']);
     }
 
-    public function testInstagramHasNoContactButton(): void
+    public function testInstagramHasNoContactOrTextButton(): void
     {
-        $this->expectException(\InvalidArgumentException::class);
-        (new Keyboard([[Button::contact('Номер')]]))->render(Platform::Instagram);
+        self::assertSame([], Keyboard::removeReply()->render(Platform::Instagram));
+        foreach ([Button::contact('Номер'), Button::text('Отмена')] as $button) {
+            try {
+                (new Keyboard([[$button]]))->render(Platform::Instagram);
+                self::fail("Instagram accepted a {$button->type} button");
+            } catch (\InvalidArgumentException) {
+            }
+        }
+    }
+
+    public function testMaxPhoneFromTelLineOnly(): void
+    {
+        $phone = fn(string $vcf) => MaxUpdate::fromArray([
+            'update_type' => 'message_created',
+            'message' => [
+                'sender' => ['user_id' => 10],
+                'recipient' => ['chat_id' => 5, 'chat_type' => 'dialog'],
+                'body' => ['mid' => 'm1', 'attachments' => [['type' => 'contact', 'payload' => ['vcf_info' => $vcf]]]],
+            ],
+        ])->contact?->phone;
+        self::assertSame('+7999', $phone("BEGIN:VCARD\r\nTELEX:123\r\nTEL:+7999\r\nEND:VCARD"));
+        self::assertSame('+7-999-000-00-00', $phone("TEL;VALUE=uri;TYPE=cell:tel:+7-999-000-00-00\r\n"));
+        self::assertSame('+7999', $phone("BEGIN:VCARD\r\nitem1.TEL:+7999\r\nEND:VCARD"));
+        self::assertNull($phone("BEGIN:VCARD\r\nTELEX:123\r\nEND:VCARD"));
     }
 
     public function testRemovalCarriesNoButtons(): void
@@ -89,6 +130,23 @@ final class ContactTest extends TestCase
         // Карточка из телефонной книги без аккаунта Telegram.
         self::assertFalse($api->isOwnContact($update(['phone_number' => '+7999'])));
         self::assertNull($update(['phone_number' => ''])->contact);
+        // Подписанный контакт MAX адаптер Telegram не подтверждает.
+        $vcf = "TEL;TYPE=cell:79990000000\r\n";
+        $max = MaxUpdate::fromArray([
+            'update_type' => 'message_created',
+            'message' => [
+                'sender' => ['user_id' => 10],
+                'recipient' => ['chat_id' => 5, 'chat_type' => 'dialog'],
+                'body' => [
+                    'mid' => 'm1',
+                    'attachments' => [[
+                        'type' => 'contact',
+                        'payload' => ['vcf_info' => $vcf, 'hash' => hash_hmac('sha256', $vcf, 'token'), 'max_info' => ['user_id' => 10]],
+                    ]],
+                ],
+            ],
+        ]);
+        self::assertFalse($api->isOwnContact($max));
     }
 
     public function testMaxContactPhoneFromVcfAndHashCheck(): void

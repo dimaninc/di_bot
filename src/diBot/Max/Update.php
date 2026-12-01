@@ -86,12 +86,16 @@ final class Update extends AbstractUpdate
             }
             $payload = is_array($attachment['payload'] ?? null) ? $attachment['payload'] : [];
             $vcf = self::string($payload['vcf_info'] ?? '');
-            if (!preg_match('~^TEL[^:\r\n]*:[ \t]*([^\r\n]+)~mi', $vcf, $m) || trim($m[1]) === '') {
+            // TEL с группой (item1.TEL) и параметрами, но не TELEX; vCard 4.0 – значение tel:…
+            $phone = preg_match('~^(?:[\w-]+\.)?TEL(?=[;:])[^:\r\n]*:[ \t]*([^\r\n]*)~mi', $vcf, $m)
+                ? trim(preg_replace('~^tel:~i', '', trim($m[1])))
+                : '';
+            if ($phone === '') {
                 continue;
             }
             $user = is_array($payload['max_info'] ?? null) ? $payload['max_info'] : [];
             return new \diBot\Contact(
-                trim($m[1]),
+                $phone,
                 self::string($user['user_id'] ?? ''),
                 self::string($user['first_name'] ?? ''),
                 self::string($user['last_name'] ?? ''),

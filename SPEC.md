@@ -47,6 +47,7 @@ src/diBot/
   AbstractController.php    каркас вебхука и long polling
   Button.php                описание кнопки
   Keyboard.php              сборка клавиатуры с учётом лимитов платформы
+  Contact.php               DTO присланного контакта
   BodyShape.php             логирование формы тела запроса без значений
   Telegram/BotApi.php
   Telegram/Update.php
@@ -80,7 +81,9 @@ src/diBot/
 Карточка бывает чужой, поэтому «это номер отправителя» решает `isOwnContact()` адаптера:
 Telegram – `contact.user_id` совпадает с отправителем; MAX – `hash` равен
 HMAC-SHA256 от `vcf_info` с токеном бота в качестве ключа (контакт, отправленный скрепкой
-или из телефонной книги, приходит без `hash`); Instagram – всегда нет.
+или из телефонной книги, приходит без `hash`), а `max_info.user_id`, если есть, совпадает с
+отправителем (в схеме MAX `max_info` необязательно); Instagram – всегда нет. Телефон MAX
+берётся из строки `TEL` карточки (с группой `item1.TEL`, без `TELEX`, `tel:` отрезается).
 
 `raw` – исходный апдейт разобранным JSON (`json_decode(..., true)`, не побайтно), только у
 апдейтов, отданных приложению: отброшенные `fromArray()` при опросе не сохранить. В нём
@@ -109,6 +112,7 @@ Telegram отдаёт как аргумент команды, и адаптер�
 Button::callback(string $text, string $payload): self
 Button::link(string $text, string $url): self
 Button::contact(string $text): self
+Button::text(string $text): self
 ```
 
 Клавиатура – двумерный массив (ряды на кнопки). Адаптер превращает её в
@@ -116,12 +120,14 @@ Button::contact(string $text): self
 replies либо шаблон у Instagram.
 
 Кнопка номера (`Button::contact`) у MAX – inline `request_contact` (в её ряду не больше
-трёх кнопок). Telegram запрашивает номер только кнопкой под полем ввода: клавиатура с ней
-уходит как `reply_markup.keyboard` (`one_time_keyboard`, `resize_keyboard`) и состоит из
-одних таких кнопок – callback и ссылка там невозможны, смешанная клавиатура – исключение.
-Такая клавиатура и `Keyboard::removeReply()` (убрать её следующим сообщением;
-`remove_keyboard`) не прикладываются к правке сообщения. На MAX и Instagram
-`removeReply()` – пустая клавиатура; кнопки номера у Instagram нет.
+трёх кнопок). Текстовая кнопка (`Button::text`) отправляет боту свою подпись обычным
+сообщением, приложение узнаёт её по тексту; у MAX – inline `message`. Telegram умеет обе
+только под полем ввода: клавиатура с ними уходит как `reply_markup.keyboard`
+(`one_time_keyboard`, `resize_keyboard`) и состоит только из них – callback и ссылка там
+невозможны, смешанная клавиатура – исключение. Такая клавиатура и `Keyboard::removeReply()`
+(убрать её следующим сообщением; `remove_keyboard`) не прикладываются к правке сообщения.
+На MAX и Instagram `removeReply()` – пустая клавиатура; кнопок номера и текста у Instagram
+нет.
 
 Правила оформления кнопок:
 

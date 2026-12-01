@@ -29,10 +29,15 @@ or dropping buttons. Optional `Button::marked()` decoration tolerates cosmetic f
 ## Ask for a phone number
 
 ```php
-$api->sendMessage($chatId, 'Share your number', new Keyboard([[Button::contact('Share number')]]));
+$api->sendMessage($chatId, 'Share your number', new Keyboard([
+    [Button::contact('Share number')],
+    [Button::text('Cancel')],
+]));
 
 // Later, on the incoming update:
-if ($update->contact !== null) {
+if ($update->text === 'Cancel') {
+    // The text button sends its label as an ordinary message.
+} elseif ($update->contact !== null) {
     if ($api->isOwnContact($update)) {
         $phone = $update->contact->phone; // as sent, normalize in the app
         $api->sendMessage($chatId, 'Thanks', Keyboard::removeReply());
@@ -43,17 +48,18 @@ if ($update->contact !== null) {
 ```
 
 MAX renders `Button::contact()` as an inline `request_contact` button (at most three
-buttons in its row). Telegram supports it only in the keyboard under the input field, so
-there a keyboard with a contact button may hold contact buttons only (mixing raises an
-exception), and it cannot be attached to an edit; `Keyboard::removeReply()` removes it
-with the next message and is an empty keyboard elsewhere. Instagram has no contact button.
+buttons in its row) and `Button::text()` as an inline `message` button. Telegram supports
+both only in the keyboard under the input field, so there such a keyboard may hold contact
+and text buttons only (mixing with callback or link buttons raises an exception), and it
+cannot be attached to an edit; `Keyboard::removeReply()` removes it with the next message
+and is an empty keyboard elsewhere. Instagram has neither button.
 
 `isOwnContact()` is true only when the platform confirms the number belongs to the sender:
-Telegram – `contact.user_id` equals the sender; MAX – the attachment `hash` matches
-HMAC-SHA256 of `vcf_info` keyed with the bot token (a card shared via the paperclip or the
-address book has no `hash`). `contact->phone` keeps the platform's format: Telegram may
-omit `+`, MAX sends digits from the vCard `TEL` line. Phone numbers are personal data:
-do not log them.
+Telegram – `contact.user_id` (set by Telegram from the number) equals the sender; MAX – the
+attachment `hash` matches HMAC-SHA256 of `vcf_info` keyed with the bot token (a card shared
+via the paperclip or the address book has no `hash`) and `max_info.user_id`, when present,
+equals the sender. `contact->phone` keeps the platform's format: Telegram may omit `+`,
+MAX sends the vCard `TEL` value. Phone numbers are personal data: do not log them.
 
 `Platform::Max` uses raw `Authorization` and the bundled CA only for
 `platform-api2.max.ru`. Uploads to public HTTPS storage carry no API credentials or custom
